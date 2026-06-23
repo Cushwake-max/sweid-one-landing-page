@@ -59,49 +59,107 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ----------------------------------------------------
-    // 3. Form Submit Handler (Capturing Leads)
+    // 3. International phone inputs (intl-tel-input, default UAE)
+    // ----------------------------------------------------
+    const phoneInputs = {};
+
+    function initPhone(id) {
+        const input = document.getElementById(id);
+        if (!input || typeof window.intlTelInput !== 'function') return null;
+        const iti = window.intlTelInput(input, {
+            initialCountry: 'ae',
+            preferredCountries: ['ae', 'sa', 'qa', 'kw', 'bh', 'om', 'gb', 'in'],
+            separateDialCode: true,
+            utilsScript: 'https://cdnjs.cloudflare.com/ajax/libs/intl-tel-input/18.2.1/js/utils.js'
+        });
+        phoneInputs[id] = iti;
+        return iti;
+    }
+
+    initPhone('mobile');
+    initPhone('brochure-mobile');
+
+    // Returns the full international number, or '' if empty / dial code only / invalid.
+    function getValidPhone(id) {
+        const iti = phoneInputs[id];
+        const input = document.getElementById(id);
+        if (!iti || !input) return input ? input.value.trim() : '';
+        if (!input.value.trim()) return '';
+        if (typeof iti.isValidNumber === 'function' && !iti.isValidNumber()) return '';
+        return iti.getNumber();
+    }
+
+    // ----------------------------------------------------
+    // 4. Form Submit Handler (Capturing Leads -> Formspree)
     // ----------------------------------------------------
     const leadForm = document.getElementById('leadCaptureForm');
     const leadCard = document.querySelector('.lead-card');
+    const leadFormError = document.getElementById('leadFormError');
+
+    function showError(el, message) {
+        if (!el) return;
+        el.textContent = message;
+        el.hidden = false;
+    }
+
+    function clearError(el) {
+        if (!el) return;
+        el.textContent = '';
+        el.hidden = true;
+    }
 
     if (leadForm && leadCard) {
-        leadForm.addEventListener('submit', (e) => {
+        leadForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            clearError(leadFormError);
 
-            // Extract values
-            const name = document.getElementById('name').value;
-            const mobile = document.getElementById('mobile').value;
-            const email = document.getElementById('email').value;
-            const company = document.getElementById('company').value;
-            const size = document.getElementById('size').value;
-            const timeline = document.getElementById('timeline').value;
+            const phone = getValidPhone('mobile');
+            if (!phone) {
+                showError(leadFormError, 'Please enter a valid mobile number, including the country code.');
+                document.getElementById('mobile')?.focus();
+                return;
+            }
 
-            // Log details (mock backend capture)
-            console.log('Lead Captured Successfully:', {
-                name,
-                mobile,
-                email,
-                company,
-                size,
-                timeline,
-                source: 'Sweid One Fitted Landing Page',
-                timestamp: new Date().toISOString()
-            });
+            const submitBtn = leadForm.querySelector('button[type="submit"]');
+            const originalLabel = submitBtn ? submitBtn.textContent : '';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Sending…';
+            }
 
-            // Reconstruct lead card layout for success state (replicates H-H flow)
-            leadCard.innerHTML = `
-                <div class="success-card">
-                    <div class="success-icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            const formData = new FormData(leadForm);
+            formData.set('mobile', phone);
+
+            try {
+                const response = await fetch(leadForm.action, {
+                    method: 'POST',
+                    body: formData,
+                    headers: { 'Accept': 'application/json' }
+                });
+
+                if (!response.ok) throw new Error('Submission failed');
+
+                // Success state (preserves the existing on-page "received" card)
+                leadCard.innerHTML = `
+                    <div class="success-card">
+                        <div class="success-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        </div>
+                        <h2>Enquiry received.</h2>
+                        <p>Thank you for your interest in Sweid One fitted offices. Our commercial team at Cushman & Wakefield Core will contact you within 24 hours.</p>
+                        <div class="mini-location" style="margin-top: 15px;">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                            <span>Sweid One &bull; JLT, Dubai</span>
+                        </div>
                     </div>
-                    <h2>Enquiry received.</h2>
-                    <p>Thank you for your interest in Sweid One fitted offices. Our commercial team at Cushman & Wakefield Core will contact you within 24 hours.</p>
-                    <div class="mini-location" style="margin-top: 15px;">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                        <span>Sweid One &bull; JLT, Dubai</span>
-                    </div>
-                </div>
-            `;
+                `;
+            } catch (err) {
+                showError(leadFormError, 'Sorry, something went wrong sending your enquiry. Please try again or contact us on WhatsApp.');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = originalLabel;
+                }
+            }
         });
     }
 
@@ -112,7 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const brochureTriggers = document.querySelectorAll('.brochure-trigger');
     const brochureClose = document.querySelector('.brochure-modal-close');
     const brochureForm = document.getElementById('brochureDownloadForm');
-    const brochureUrl = 'https://raw.githubusercontent.com/mujtaba695-afk/SweidOne-landing-Page/main/SweidOne_Brochure%20Desktop.pdf';
+    const brochureUrl = 'https://raw.githubusercontent.com/Cushwake-max/sweid-one-landing-page/main/SweidOne_Brochure%20Desktop.pdf';
 
     function openBrochureModal() {
         if (!brochureModal) return;
@@ -147,20 +205,48 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    brochureForm?.addEventListener('submit', (e) => {
+    const brochureFormError = document.getElementById('brochureFormError');
+
+    brochureForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
+        clearError(brochureFormError);
 
-        const brochureLead = {
-            name: document.getElementById('brochure-name').value,
-            mobile: document.getElementById('brochure-mobile').value,
-            email: document.getElementById('brochure-email').value,
-            source: 'Sweid One Brochure Download',
-            timestamp: new Date().toISOString()
-        };
+        const phone = getValidPhone('brochure-mobile');
+        if (!phone) {
+            showError(brochureFormError, 'Please enter a valid mobile number, including the country code.');
+            document.getElementById('brochure-mobile')?.focus();
+            return;
+        }
 
-        console.log('Brochure Download Lead Captured:', brochureLead);
-        window.open(brochureUrl, '_blank', 'noopener');
-        brochureForm.reset();
-        closeBrochureModal();
+        const submitBtn = brochureForm.querySelector('button[type="submit"]');
+        const originalLabel = submitBtn ? submitBtn.textContent : '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Sending…';
+        }
+
+        const formData = new FormData(brochureForm);
+        formData.set('mobile', phone);
+
+        try {
+            const response = await fetch(brochureForm.action, {
+                method: 'POST',
+                body: formData,
+                headers: { 'Accept': 'application/json' }
+            });
+
+            if (!response.ok) throw new Error('Submission failed');
+
+            window.open(brochureUrl, '_blank', 'noopener');
+            brochureForm.reset();
+            closeBrochureModal();
+        } catch (err) {
+            showError(brochureFormError, 'Sorry, something went wrong. Please try again or contact us on WhatsApp.');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = originalLabel;
+            }
+        }
     });
 });
